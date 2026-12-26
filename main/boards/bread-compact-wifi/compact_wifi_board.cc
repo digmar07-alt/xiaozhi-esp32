@@ -10,6 +10,7 @@
 #include "lamp_controller.h"
 #include "led/single_led.h"
 #include "assets/lang_config.h"
+#include "robot_hardware.h"
 
 #include <esp_log.h>
 #include <driver/i2c_master.h>
@@ -33,6 +34,7 @@ private:
     Button touch_button_;
     Button volume_up_button_;
     Button volume_down_button_;
+    RobotHardware robot_;
 
     void InitializeDisplayI2c() {
         i2c_master_bus_config_t bus_config = {
@@ -103,25 +105,15 @@ private:
     }
 
     void InitializePowerSaveTimer() {
-        // No board defaults: every timer stays off until the web config sets
-        // one, so existing users see no behavior change. The power-off stage
-        // can enter real deep sleep ("deep_sleep" in the web config), woken by
-        // the BOOT button only.
         power_save_timer_ = new PowerSaveTimer(-1, -1, -1);
         power_save_timer_->OnEnterSleepMode([this]() {
             GetDisplay()->SetPowerSaveMode(true);
         });
         power_save_timer_->OnExitSleepMode([this]() {
-            // The shutdown step switched the panel off explicitly, so bring it
-            // back here: SetPowerSaveMode() only switches the panel when the
-            // web config enables ps_display_off.
             esp_lcd_panel_disp_on_off(panel_, true);
             GetDisplay()->SetPowerSaveMode(false);
         });
         power_save_timer_->OnShutdownRequest([this]() {
-            // Power the panel off explicitly before the deep sleep entry:
-            // SetPowerSaveMode() only switches the panel when the web config
-            // enables ps_display_off, and the sleep must not leave the OLED lit.
             esp_lcd_panel_disp_on_off(panel_, false);
         });
         power_save_timer_->SetDeepSleepOnShutdown(BOOT_BUTTON_GPIO);
@@ -179,9 +171,43 @@ private:
         });
     }
 
-    // 物联网初始化，逐步迁移到 MCP 协议
+    // IoT initialization + Robot MCP tools
     void InitializeTools() {
         static LampController lamp(LAMP_GPIO);
+        
+        auto& mcp = McpServer::GetInstance();
+
+        mcp.AddTool("robot.mover_brazos",
+            "Mueve los brazos izquierdo y derecho (0 a 180 grados).",
+            PropertyList({
+                Property("izquierdo", kPropertyTypeInteger, 0, 180),
+                Property("derecho", kPropertyTypeInteger, 0, 180)
+            }),
+            [this](const PropertyList& p) -> ReturnValue {
+                robot_.MoverServos(p["izquierdo"].value<int>(), p["derecho"].value<int>());
+                return "Brazos movidos";
+            });
+
+        mcp.AddTool("robot.mover_ruedas",
+            "Mueve el robot: adelante, atras, izquierda, derecha o detener.",
+            PropertyList({
+                Property("direccion", kPropertyTypeString),
+                Property("duracion_ms", kPropertyTypeInteger, 200, 4000)
+            }),
+            [this](const PropertyList& p) -> ReturnValue {
+                std::string dir = p["direccion"].value<std::string>();
+                int ms = p["duracion_ms"].value<int>();
+                robot_.MoverMotores(dir, ms);
+                return "Movimiento: " + dir;
+            });
+
+        mcp.AddTool("robot.expresion",
+            "Expresa una emocion con los brazos: feliz, alerta, saludo, neutro.",
+            PropertyList({ Property("estado", kPropertyTypeString) }),
+            [this](const PropertyList& p) -> ReturnValue {
+                robot_.Expresion(p["estado"].value<std::string>());
+                return "Expresion aplicada";
+            });
     }
 
 public:
@@ -195,6 +221,7 @@ public:
         InitializePowerSaveTimer();
         InitializeButtons();
         InitializeTools();
+        robot_.Init();
     }
 
     virtual Led* GetLed() override {
