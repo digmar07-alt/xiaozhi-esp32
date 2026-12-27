@@ -24,7 +24,6 @@ public:
     void Init() {
         InitPwm();
         InitGpio();
-        if (MOTOR_STBY_GPIO >= 0) gpio_set_level(MOTOR_STBY_GPIO, 1);
         MoverServos(90, 90); // Brazos en posicion neutra
     }
 
@@ -118,7 +117,6 @@ private:
             c.gpio_num = gpio;
             c.speed_mode = LEDC_LOW_SPEED_MODE;
             c.channel = ch;
-            c.intr_type = LEDC_INTR_DISABLE;
             c.timer_sel = tm;
             c.duty = 0;
             c.hpoint = 0;
@@ -136,9 +134,6 @@ private:
         out_conf.pin_bit_mask =
             (1ULL << MOTOR_AIN1_GPIO) | (1ULL << MOTOR_AIN2_GPIO) |
             (1ULL << MOTOR_BIN1_GPIO) | (1ULL << MOTOR_BIN2_GPIO);
-        if (MOTOR_STBY_GPIO >= 0) {
-            out_conf.pin_bit_mask |= (1ULL << MOTOR_STBY_GPIO);
-        }
         out_conf.mode = GPIO_MODE_OUTPUT;
         gpio_config(&out_conf);
 
